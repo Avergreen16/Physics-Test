@@ -993,7 +993,9 @@ axiom::texture_asset terrain_generator::render() {
                 pos = orientations[f] * pos;
 
                 vec3 offset = {axiom::noise_gen::perlin_noise(pos, scale * 0.125f, 3, 0xFF5), axiom::noise_gen::perlin_noise(pos, scale * 0.125f, 3, 0xF61), axiom::noise_gen::perlin_noise(pos, scale * 0.125f, 3, 0x105)};
-                
+    
+                offset -= dot(offset, normalize(pos));
+
                 pos = normalize(pos);
                 pos += offset * 0.125f;
 

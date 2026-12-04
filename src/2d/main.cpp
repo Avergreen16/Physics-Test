@@ -635,7 +635,7 @@ int main(int argc, char **argv) {
         rsys.textures.emplace("test", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8)));
         
         texasset = axiom::texture_asset::load(rsys.resource_root + "/textures/flat.png");
-        rsys.textures.emplace("flat", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8, 6)));
+        rsys.textures.emplace("flat", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8, axiom::texture_filter::NEAREST, axiom::texture_filter::NEAREST, 6)));
     }
 
     axiom::render_system& render_system = axiom::ecs.get_system<axiom::render_system>();
@@ -822,9 +822,7 @@ int main(int argc, char **argv) {
     {
         axiom::screen_widget::insert("Axiom", axiom::color_red, &ctx);
         axiom::render_widget::insert(rt, 0, widget_callback);
-        //
 
-        /*
         ui_system.buffer(vec4(4.0f));
         axiom::column_widget::insert();
         //axiom::match_widget::insert(vec4(0.35f, 0.35f, 0.35f, 0.35f), true);
@@ -887,10 +885,10 @@ int main(int argc, char **argv) {
                     update = false;
 
                     if(physics->sim_active) {
-                        auto prev_children = parent_widget->children;
-                        parent_widget->children = {self.self};
+                        auto prev_children = parent_widget->container()->children;
+                        parent_widget->container()->children = {self.self};
                         for(ulong child : prev_children) {
-                            if(find(parent_widget->children.begin(), parent_widget->children.end(), child) == parent_widget->children.end()) {
+                            if(find(parent_widget->container()->children.begin(), parent_widget->container()->children.end(), child) == parent_widget->container()->children.end()) {
                                 ui_system.widgets.erase(child);
                             }
                         }
@@ -912,8 +910,8 @@ int main(int argc, char **argv) {
                             }
                         );
 
-                        parent_widget->children.pop_back();
-                        parent_widget->children.insert(parent_widget->children.begin(), continue_button);
+                        parent_widget->container()->children.pop_back();
+                        parent_widget->container()->children.insert(parent_widget->container()->children.begin(), continue_button);
                         
                         //
 
@@ -925,8 +923,8 @@ int main(int argc, char **argv) {
                             }
                         );
 
-                        parent_widget->children.pop_back();
-                        parent_widget->children.insert(parent_widget->children.begin(), step_button);
+                        parent_widget->container()->children.pop_back();
+                        parent_widget->container()->children.insert(parent_widget->container()->children.begin(), step_button);
                         
                         self.icon = vec4(16, 112, 16, 16);
                     }
@@ -986,7 +984,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::physics_system2d>().substeps;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(int64_t(self.current_value), 16);
+                                            self.text.string = axiom::to_base(int64_t(self.current_value), 16);
                                         }
                                     );
 
@@ -1000,7 +998,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::physics_system2d>().iterations;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(int64_t(self.current_value), 16);
+                                            self.text.string = axiom::to_base(int64_t(self.current_value), 16);
                                         }
                                     );
                                     
@@ -1014,7 +1012,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::physics_system2d>().fps;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1028,7 +1026,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::physics_system2d>().solver_softness;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 4);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 4);
                                         }
                                     );
                                     
@@ -1059,7 +1057,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].altitude;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
 
@@ -1073,7 +1071,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].azimuth;
                                             }
                                             
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1087,7 +1085,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].contrast;
                                             }
 
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1102,7 +1100,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = 1.0f / axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].base_pixel_size;
                                             }
 
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1116,7 +1114,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].cascade_factor;
                                             }
 
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1130,7 +1128,7 @@ int main(int argc, char **argv) {
                                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0].blend_radius;
                                             }
 
-                                            self.text[0]->string = axiom::to_base(self.current_value, 10, 3);
+                                            self.text.string = axiom::to_base(self.current_value, 10, 3);
                                         }
                                     );
                                     
@@ -1143,15 +1141,22 @@ int main(int argc, char **argv) {
                                             else do_render_grid = false;
                                         }
                                     );
-                                    //*
+                                    */
                                 }
                             },
                             {
                                 "Lipsum", 
                                 {},
                                 []() {
-                                    std::string lipsum = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed pulvinar sit amet urna eget commodo. Morbi pulvinar ac mauris ut tempus. Mauris aliquet ultrices nulla. In feugiat rutrum pulvinar. Nulla dictum nisl nec auctor venenatis. Etiam vel pretium metus, quis auctor tortor. Quisque quam metus, scelerisque id sagittis ac, iaculis vitae leo. Sed dapibus purus dolor, et vestibulum velit sagittis et. Aliquam vel gravida lectus, eget viverra velit. Cras bibendum, risus in bibendum volutpat, tortor dui cursus augue, quis vulputate ante nibh a ante. Nam varius arcu ac felis vestibulum suscipit. Aliquam mauris justo, placerat sit amet tincidunt eu, auctor eu nunc. Donec suscipit arcu et risus sagittis porttitor. Praesent tellus mauris, semper quis dictum sit amet, tristique in nisl. Aenean nec metus feugiat neque porttitor vulputate vel vitae sem.\nQuisque vulputate imperdiet magna ac porttitor. Vivamus eget neque sed purus tempor placerat pharetra vitae felis. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nullam dui justo, tempus ut neque sed, finibus vestibulum eros. Morbi egestas risus non justo rhoncus blandit. Nulla facilisis a lacus vitae rutrum. Praesent facilisis ligula et lacus semper tincidunt. Mauris at urna justo. Vivamus ornare molestie turpis vulputate auctor.\nSuspendisse pellentesque, urna consectetur suscipit dapibus, leo felis scelerisque sapien, nec elementum risus risus ac ipsum. Cras interdum massa neque. In lacinia volutpat ex at pretium. Pellentesque eleifend eu elit eu fermentum. Ut eros erat, viverra vel feugiat vitae, pulvinar id dui. Sed mattis lorem ac sapien eleifend, vitae finibus turpis suscipit. Mauris viverra nunc non eros efficitur, non efficitur odio porttitor. Aenean sed eros vitae tortor hendrerit pretium at a tellus. Nulla vel accumsan justo. Etiam dignissim ac justo nec pharetra. Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. Aliquam maximus aliquam tempus. Aenean et dui ullamcorper, consectetur arcu non, condimentum est. Vivamus in neque sit amet dolor feugiat sollicitudin at quis felis. In hac habitasse platea dictumst.";
-                                    lipsum += "\nОсновной сюжет начинается спустя сутки после завершения событий первой части; в центре истории — недавно переехавший в Южный Парк персонаж, которого все называют «Новичком». Герой оказывается втянут в ролевую игру с борьбой между двумя враждующими фракциями супергероев, пытающимися создать собственные медиафраншизы. Играя в супергероев, персонажи неожиданно для себя сталкиваются с ростом преступности в городе, вследствие чего им приходится сражаться с суперзлодеями, генетически модифицированными чудовищами, полицией, преступными кланами и новым криминальным авторитетом.";
+                                    std::string lipsum = 
+                                    "Whereas recognition of the inherent dignity and of the equal and inalienable rights of all members of the human family is the foundation of freedom, justice and peace in the world"
+                                    "\n\nÞar sem viðurkenning á meðfæddri reisn og jöfnum og óafsalanlegum réttindum allra manna er undirstaða frelsis, réttlætis og friðar í heiminum"
+                                    "\n\nVzhledem k tomu, že uznání přirozené důstojnosti a rovných a nezadatelných práv všech členů lidské rodiny je základem svobody, spravedlnosti a míru ve světě"
+                                    "\n\nПоскольку признание присущего всем членам человеческой семьи достоинства, а также равных и неотъемлемых прав является основой свободы, справедливости и всеобщего мира"
+                                    "\n\nΔεδομένου ότι η αναγνώριση της εγγενούς αξιοπρέπειας και των ίσων και αναπαλλοτρίωτων δικαιωμάτων όλων των μελών της ανθρώπινης οικογένειας αποτελεί το θεμέλιο της ελευθερίας, της δικαιοσύνης και της ειρήνης στον κόσμο"
+                                    "\n\nՔանի որ մարդկային ընտանիքի բոլոր անդամներին բնորոշ արժանապատվության, ինչպես նաև նրանց հավասար և անօտարելի իրավունքների ճանաչումը աշխարհում ազատության, արդարության և խաղաղության հիմքն է"
+                                    "\n\nვინაიდან ადამიანთა ოჯახის ყველა წევრის თანდაყოლილი ღირსებისა და მათი თანასწორი და განუყოფელი უფლებების აღიარება თავისუფლების, სამართლიანობისა და მშვიდობის საფუძველია მსოფლიოში"
+                                    ;
                                     
                                     ui_system.input_reset();
                                     ui_system.position(axiom::position_mode::TOP_LEFT);
@@ -1178,7 +1183,6 @@ int main(int argc, char **argv) {
         axiom::button_widget::insert(vec2(100, 16), axiom::color_red, "Super Secret");
         ui_system.position(axiom::position_mode::TOP_LEFT);
         ui_system.buffer(vec4(0.0f));
-        */
     }
 
     {
@@ -1276,7 +1280,7 @@ int main(int argc, char **argv) {
         }
         
         if(ctx.pressed_buttons.contains(axiom::input_code::KEY_F6)) {
-            render_system.take_screenshot("output/screenshot" + axiom::to_base(int64_t(axiom::get_timestamp()), 10));
+            render_system.take_screenshot("output/screenshot" + axiom::to_base(int64_t(axiom::get_timestamp()), 10) + ".png");
         }
 
         //

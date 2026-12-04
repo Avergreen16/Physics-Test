@@ -308,8 +308,54 @@ void render_lines(uint camera, std::vector<vec3> points, std::vector<vec4> color
 }
 
 auto base_render = [](uint camera_entity, axiom::framebuffer& framebuffer) {
-    static auto stars = create_stars(0x1000);
+    static auto stars = create_stars(0x8000);
     static auto star_vertices = create_star_vertices(stars);
+    static double start_time = axiom::get_time();
+    
+    static auto render_planet = [](axiom::framebuffer& framebuffer, uint camera_entity) {
+        static axiom::vertices vertices = []() {
+            axiom::vertices vertices;
+            vertices.init();
+            
+            std::vector<vec2> vs = {
+                vec2(-1.0f, -1.0f),
+                vec2(1.0f, -1.0f),
+                vec2(-1.0f, 1.0f),
+                vec2(1.0f, 1.0f)};
+
+            vs = {vs[0], vs[1], vs[3], vs[0], vs[3], vs[2]};
+
+            vertices.vertex_buffer_data(vs.data(), vs.size(), sizeof(vec2), axiom::usage_type::STATIC_DRAW);
+            vertices.add_vertex_attribute(0, 2, axiom::var_type::FLOAT, false, sizeof(vec2), 0);
+
+            return std::move(vertices);
+        }();
+        
+        axiom::camera3d& camera = axiom::ecs.get_component<axiom::camera3d>(camera_entity);
+        axiom::transform3d& camera_transform = axiom::ecs.get_component<axiom::transform3d>(camera_entity);
+
+        axiom::transform3d grid_transform;
+        grid_transform.position = vec3(-100000000.0f, 60000000.0f, 45000000.0f);
+        grid_transform.orientation = glm::identity<mat3>();
+
+        mat4 model = axiom::get_model(grid_transform, camera_transform);
+        mat4 view = axiom::get_view(camera, camera_transform);
+        mat4 proj = axiom::get_proj(camera);
+
+        axiom::get_shader("planet").use();
+
+        framebuffer.textures[framebuffer.depth_texture].bind(0);
+        vertices.bind();
+        
+        axiom::get_texture("3d_noise").bind(0);
+        axiom::push_uniform(0, &model);
+        axiom::push_uniform(1, &view);
+        axiom::push_uniform(2, &proj);
+        axiom::push_uniform(3, 35035000.0f);
+        axiom::push_uniform(4, float(axiom::get_time() - start_time));
+
+        vertices.draw_vertices_triangles();
+    };
     
     axiom::disable_depth_test();
     
@@ -419,6 +465,8 @@ auto base_render = [](uint camera_entity, axiom::framebuffer& framebuffer) {
 
         mesh.vertices->draw_vertices_triangles();
     }
+
+    render_planet(framebuffer, camera_entity);
 };
 
 void render_grid(uint camera_entity, axiom::framebuffer& framebuffer) {
@@ -549,8 +597,7 @@ std::function<void(axiom::framebuffer&, axiom::transform3d&, mat4, mat4, float)>
 };
 
 terrain_generator gen;
-std::vector<vec3> vs;
-//axiom::texture planet_texture;
+axiom::texture planet_texture;
 
 auto visualizer_render = [](uint camera_entity, axiom::framebuffer& framebuffer) {
     axiom::transform3d& camera_transform = axiom::ecs.get_component<axiom::transform3d>(camera_entity);
@@ -631,7 +678,7 @@ auto visualizer_render = [](uint camera_entity, axiom::framebuffer& framebuffer)
     */
     
     // planet
-    axiom::vertices vertices = []() {
+    static axiom::vertices vertices = []() {
         axiom::vertices vertices;
         vertices.init();
         
@@ -751,8 +798,6 @@ auto visualizer_render = [](uint camera_entity, axiom::framebuffer& framebuffer)
 };
 
 int main(int argc, char **argv) {
-    std::cout << "x";
-
     axiom::context ctx(ivec2(256), ivec2(512), 0, "Axiom", false);
 
     axiom::ui_init();
@@ -829,6 +874,10 @@ int main(int argc, char **argv) {
         frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/sphere.frag");
         rsys.shaders.emplace("sphere", std::move(axiom::shader(vert, frag)));
         
+        vert = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/planet.vert");
+        frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/planet.frag");
+        rsys.shaders.emplace("planet", std::move(axiom::shader(vert, frag)));
+        
         vert = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/stars.vert");
         geom = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/stars.geom");
         frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/stars.frag");
@@ -851,7 +900,24 @@ int main(int argc, char **argv) {
         rsys.textures.emplace("test", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8)));
         
         texasset = axiom::texture_asset::load(rsys.resource_root + "/textures/flat.png");
-        rsys.textures.emplace("flat", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8, 6)));
+        rsys.textures.emplace("flat", std::move(axiom::texture(texasset, axiom::texture_format::RGBA8, axiom::texture_filter::NEAREST, axiom::texture_filter::NEAREST, 6)));
+
+        //
+
+        std::vector<uint8_t> tex;
+        tex.reserve(64 * 64 * 64);
+
+        for(uint i = 0; i < 64 * 64 * 64; ++i) {
+            vec3 pos = vec3(i % 64, (i / 64) % 64, i / 4096) + 0.5f;
+            pos /= 64;
+
+            float noise = axiom::noise_gen::perlin_noise(pos, ivec3(8), 1.0f / 8.0f, 3, 0xF1);
+
+            tex.push_back(glm::clamp(int((noise * 0.5f + 0.5f) * 0x100), 0x0, 0xFF));
+        }
+
+        axiom::texture_asset3d texasset3d = axiom::texture_asset3d::load(tex, uvec3(64), 1);
+        rsys.textures.emplace("3d_noise", std::move(axiom::texture(texasset3d, axiom::texture_format::R8, axiom::texture_filter::LINEAR, axiom::texture_filter::LINEAR, 2)));
     }
 
     axiom::physics_system3d& physics_system = axiom::ecs.get_system<axiom::physics_system3d>();
@@ -891,10 +957,9 @@ int main(int argc, char **argv) {
     axiom::update_signature<axiom::transform3d>(sig);
     col = axiom::collector(sig);
     axiom::ecs.create_collector("collider3d", col);
-
-    //gen.init();
+    
+    gen.init();
     //auto planet_asset = gen.render();
-
     //planet_texture.load(planet_asset, axiom::texture_format::RGBA8);
 
     //
@@ -938,9 +1003,9 @@ int main(int argc, char **argv) {
     create_capsule(vec3(-12.0f, 0.0f, 6.0f), ori, vec2(1.5f, 6.0f), ivec2(10, 4), vec3(1.0f, 0.75f, 0.0f) * 0.65f + 0.35f, 64.0f);
 
     {
-        mat3 main_ori = glm::identity<mat3>();//random_orientation(rand);
+        mat3 main_ori = random_orientation(rand);
 
-        ivec3 array = ivec3(6);
+        ivec3 array = ivec3(8);
         vec3 origin = vec3(0.0f, 0.0f, 4.0f);
         float size = axiom::sqrt3 * 0.25f;
         float sep = 0.35f;
@@ -1014,7 +1079,7 @@ int main(int argc, char **argv) {
         .amplitude = 7500.0f,
         .tidal = true,
 
-        .num_chunks = 6,
+        .num_chunks = 5,
         .num_tiles = 16,
         
         .seed = 0xF1
@@ -1027,7 +1092,7 @@ int main(int argc, char **argv) {
         .amplitude = 4000.0f,
         .tidal = false,
 
-        .num_chunks = 6,
+        .num_chunks = 5,
         .num_tiles = 16,
 
         .seed = 0x7F,
@@ -1141,7 +1206,7 @@ int main(int argc, char **argv) {
         axiom::camera3d& camera = axiom::ecs.get_component<axiom::camera3d>(camera_entity_vis);
         camera.aspect = target.size;
 
-        visualizer_render(camera_entity_vis, target.framebuffer);
+        //visualizer_render(camera_entity_vis, target.framebuffer);
 
         //render_grid(camera_entity_vis, target.framebuffer);
     };
@@ -1426,10 +1491,15 @@ int main(int argc, char **argv) {
     
     //create_ui(camera_entity);
 
+    ulong widget0;
+    ulong widget1;
+    ulong widget2;
+    ulong widget3;
+
     {
         ui_system.font_handler.process(render_system.resource_root + "/fonts/axiom-large.bdf", "test");
 
-        axiom::screen_widget::insert("Axiom", axiom::color_red, &ctx);
+        axiom::screen_widget::insert("Axiom", axiom::color_rose, &ctx);
         axiom::split_widget::insert(axiom::split_layout::HORIZONTAL, {axiom::split_mode::SCALE, axiom::split_mode::SCALE});
         axiom::panel_widget::insert();
 
@@ -1438,7 +1508,7 @@ int main(int argc, char **argv) {
             axiom::tab{
                 .label = "Scene",
                 .width = 80.0f,
-                .color = axiom::color_red,
+                .color = axiom::color_rose,
                 .swap_in = [&](axiom::tab_widget* self) {
                     ui_system.input_set(self->self);
                     ui_system.buffer(vec4(0.0f, 0.0f, 0.0f, 2.0f));
@@ -1452,14 +1522,13 @@ int main(int argc, char **argv) {
 
                     axiom::grid_widget::insert(3);
                     ui_system.position(axiom::position_mode::CENTER_LEFT);
+                    
+                    ui_system.buffer(vec4(12.0f));
 
                     axiom::text_widget::insert("Light Altitude", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-
-                    //axiom::row_widget::insert();
-                    //ui_system.set_attrib(vec2(0.0f, -1), vec2(FLT_MAX, -1), vec2(0.0f));
-
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(-90.0f, 90.0f), 0.0f, 35.0f, "", 
+                    
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(-90.0f, 90.0f), 0.0f, 35.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->altitude = self.current_value;
@@ -1470,13 +1539,10 @@ int main(int argc, char **argv) {
                             self.text.string = axiom::to_base(self.current_value, 10, 3);
                         }
                     );
-                    //ui_system.set_attrib(vec2(0.0f, -1), vec2(FLT_MAX, -1), vec2(0.0f));
-
-                    //ui_system.input_step();
 
                     axiom::text_widget::insert("Light Azimuth", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(-180.0f, 180.0f), 0.0f, 0.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(-180.0f, 180.0f), 0.0f, 0.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->azimuth = self.current_value;
@@ -1490,7 +1556,7 @@ int main(int argc, char **argv) {
                     
                     axiom::text_widget::insert("Light Contrast", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(0.0f, 1.0f), 0.0f, 1.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 1.0f), 0.0f, 1.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->contrast = self.current_value;
@@ -1504,7 +1570,7 @@ int main(int argc, char **argv) {
                     
                     axiom::text_widget::insert("Pixel Size", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(1.0f, 64.0), 1.0f, 16.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(1.0f, 64.0), 1.0f, 16.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->base_pixel_size = 1.0f / self.current_value;
@@ -1518,26 +1584,12 @@ int main(int argc, char **argv) {
                     
                     axiom::text_widget::insert("Cascade Scale", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(2.0f, 16.0f), 1.0f, 8.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(2.0f, 16.0f), 1.0f, 8.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->cascade_factor = self.current_value;
                             } else {
                                 self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->cascade_factor;
-                            }
-
-                            self.text.string = axiom::to_base(self.current_value, 10, 3);
-                        }
-                    );
-                    
-                    axiom::text_widget::insert("Blend Radius", axiom::text_alignment::LEFT, false);
-                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(0.0f, 0.5f), 0.015625f, 1.0f, "", 
-                        [](axiom::slider_widget& self) {
-                            if(self.pressed) {
-                                axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->blend_radius = self.current_value;
-                            } else {
-                                self.current_value = axiom::ecs.get_system<axiom::render_system>().shadow_renderers[0]->blend_radius;
                             }
 
                             self.text.string = axiom::to_base(self.current_value, 10, 3);
@@ -1553,12 +1605,103 @@ int main(int argc, char **argv) {
                             else do_render_grid = false;
                         }
                     );
+
+                    ui_system.position(axiom::position_mode::TOP_LEFT);
+                    //
+                    
+                    axiom::text_widget::insert("widget 0", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget0](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget0];
+                            
+                            if(self.pressed) {
+                                w->max_width = self.current_value;
+                            } else {
+                                self.current_value = w->max_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+                    axiom::text_widget::insert("widget 1", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget1](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget1];
+                            
+                            if(self.pressed) {
+                                w->max_width = self.current_value;
+                            } else {
+                                self.current_value = w->max_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+                    axiom::text_widget::insert("widget 2", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget2](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget2];
+                            
+                            if(self.pressed) {
+                                w->max_width = self.current_value;
+                            } else {
+                                self.current_value = w->max_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+                    axiom::text_widget::insert("widget 3", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget3](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget3];
+                            
+                            if(self.pressed) {
+                                w->max_width = self.current_value;
+                            } else {
+                                self.current_value = w->max_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+
+                    ui_system.input_step();
+
+                    uint w = axiom::debug_grid_widget::insert(true);
+
+                    axiom::debug_grid_widget& grid_widget = *reinterpret_cast<axiom::debug_grid_widget*>(ui_system.widgets[w].get());
+                    grid_widget.num_columns = 3;
+
+                    widget2 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_red);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(1.0f));
+                    grid_widget.set_location({0, 0}, {1, 1});
+                    
+                    widget3 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_blue);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(3.0f));
+                    grid_widget.set_location({1, 0}, {2, 1});
+                    
+                    widget0 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_orange);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(2.0f));
+                    grid_widget.set_location({2, 1}, {1, 1});
+
+                    widget1 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_magenta);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(2.0f));
+                    grid_widget.set_location({0, 1}, {2, 1});
                 }
             },
             axiom::tab{
                 .label = "Physics",
                 .width = 80.0f,
-                .color = axiom::color_red,
+                .color = axiom::color_rose,
                 .swap_in = [&](axiom::tab_widget* self) {
                     ui_system.input_set(self->self);
                     ui_system.buffer(vec4(0.0f, 0.0f, 0.0f, 2.0f));
@@ -1575,7 +1718,7 @@ int main(int argc, char **argv) {
 
                     axiom::text_widget::insert("Substeps Per Frame", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(1, 32), 1.0f, 0.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(1, 32), 1.0f, 0.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::physics_system3d>().substeps = self.current_value;
@@ -1589,7 +1732,7 @@ int main(int argc, char **argv) {
 
                     axiom::text_widget::insert("Iterations Per Substep", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(1, 32), 1.0f, 0.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(1, 32), 1.0f, 0.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::physics_system3d>().iterations = self.current_value;
@@ -1603,7 +1746,7 @@ int main(int argc, char **argv) {
                     
                     axiom::text_widget::insert("Physics FPS", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
-                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_red, vec2(8, 128), 0.0f, 0.0f, "", 
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(8, 128), 0.0f, 0.0f, "", 
                         [](axiom::slider_widget& self) {
                             if(self.pressed) {
                                 axiom::ecs.get_system<axiom::physics_system3d>().fps = self.current_value;
@@ -1762,7 +1905,7 @@ int main(int argc, char **argv) {
         ui_system.buffer(vec4(4.0f));
         ui_system.position(axiom::position_mode::CENTER_LEFT);
         axiom::row_widget::insert();
-        axiom::button_widget::insert(vec2(40, 16), axiom::color_red, "File", 
+        axiom::button_widget::insert(vec2(40, 16), axiom::color_rose, "File", 
             [&](axiom::button_widget& w) {
                 if(w.pressed) {
                     static axiom::menu_node node = {
@@ -1774,11 +1917,19 @@ int main(int argc, char **argv) {
                                     ivec2 size = uvec2(500, 200);
                                     ivec2 pos = (render_system.ctx->size - size) / 2;
 
-                                    std::string lipsum = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed pulvinar sit amet urna eget commodo. Morbi pulvinar ac mauris ut tempus. Mauris aliquet ultrices nulla. In feugiat rutrum pulvinar. Nulla dictum nisl nec auctor venenatis. Etiam vel pretium metus, quis auctor tortor. Quisque quam metus, scelerisque id sagittis ac, iaculis vitae leo. Sed dapibus purus dolor, et vestibulum velit sagittis et. Aliquam vel gravida lectus, eget viverra velit. Cras bibendum, risus in bibendum volutpat, tortor dui cursus augue, quis vulputate ante nibh a ante. Nam varius arcu ac felis vestibulum suscipit. Aliquam mauris justo, placerat sit amet tincidunt eu, auctor eu nunc. Donec suscipit arcu et risus sagittis porttitor. Praesent tellus mauris, semper quis dictum sit amet, tristique in nisl. Aenean nec metus feugiat neque porttitor vulputate vel vitae sem.\nQuisque vulputate imperdiet magna ac porttitor. Vivamus eget neque sed purus tempor placerat pharetra vitae felis. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nullam dui justo, tempus ut neque sed, finibus vestibulum eros. Morbi egestas risus non justo rhoncus blandit. Nulla facilisis a lacus vitae rutrum. Praesent facilisis ligula et lacus semper tincidunt. Mauris at urna justo. Vivamus ornare molestie turpis vulputate auctor.\nSuspendisse pellentesque, urna consectetur suscipit dapibus, leo felis scelerisque sapien, nec elementum risus risus ac ipsum. Cras interdum massa neque. In lacinia volutpat ex at pretium. Pellentesque eleifend eu elit eu fermentum. Ut eros erat, viverra vel feugiat vitae, pulvinar id dui. Sed mattis lorem ac sapien eleifend, vitae finibus turpis suscipit. Mauris viverra nunc non eros efficitur, non efficitur odio porttitor. Aenean sed eros vitae tortor hendrerit pretium at a tellus. Nulla vel accumsan justo. Etiam dignissim ac justo nec pharetra. Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. Aliquam maximus aliquam tempus. Aenean et dui ullamcorper, consectetur arcu non, condimentum est. Vivamus in neque sit amet dolor feugiat sollicitudin at quis felis. In hac habitasse platea dictumst.";
-
+                                    std::string lipsum = 
+                                    "Whereas recognition of the inherent dignity and of the equal and inalienable rights of all members of the human family is the foundation of freedom, justice and peace in the world"
+                                    "\n\nÞar sem viðurkenning á meðfæddri reisn og jöfnum og óafsalanlegum réttindum allra manna er undirstaða frelsis, réttlætis og friðar í heiminum"
+                                    "\n\nVzhledem k tomu, že uznání přirozené důstojnosti a rovných a nezadatelných práv všech členů lidské rodiny je základem svobody, spravedlnosti a míru ve světě"
+                                    "\n\nПоскольку признание присущего всем членам человеческой семьи достоинства, а также равных и неотъемлемых прав является основой свободы, справедливости и всеобщего мира"
+                                    "\n\nΔεδομένου ότι η αναγνώριση της εγγενούς αξιοπρέπειας και των ίσων και αναπαλλοτρίωτων δικαιωμάτων όλων των μελών της ανθρώπινης οικογένειας αποτελεί το θεμέλιο της ελευθερίας, της δικαιοσύνης και της ειρήνης στον κόσμο"
+                                    "\n\nՔանի որ մարդկային ընտանիքի բոլոր անդամներին բնորոշ արժանապատվության, ինչպես նաև նրանց հավասար և անօտարելի իրավունքների ճանաչումը աշխարհում ազատության, արդարության և խաղաղության հիմքն է"
+                                    "\n\nვინაიდან ადამიანთა ოჯახის ყველა წევრის თანდაყოლილი ღირსებისა და მათი თანასწორი და განუყოფელი უფლებების აღიარება თავისუფლების, სამართლიანობისა და მშვიდობის საფუძველია მსოფლიოში"
+                                    ;
+                                    
                                     ui_system.input_reset();
                                     ui_system.position(axiom::position_mode::TOP_LEFT);
-                                    axiom::window_widget::insert("Axiom", size, pos, axiom::color_red);
+                                    axiom::window_widget::insert("Axiom", size, pos, axiom::color_rose);
                                     axiom::panel_widget::insert();
                                     axiom::scroll_widget::insert(6.0f, true);
                                     ui_system.buffer(vec4(6.0f));
@@ -1796,9 +1947,9 @@ int main(int argc, char **argv) {
 
                                     ui_system.input_reset();
                                     ui_system.position(axiom::position_mode::TOP_LEFT);
-                                    axiom::window_widget::insert("Visualizer", size, pos, axiom::color_red);
+                                    axiom::window_widget::insert("Visualizer", size, pos, axiom::color_rose);
                                     
-                                    axiom::render_widget::insert(rtv, 0, visualizer_callback);
+                                    //axiom::render_widget::insert(rtv, 0, visualizer_callback);
                                 }
                             }
                         }
@@ -1806,13 +1957,13 @@ int main(int argc, char **argv) {
 
                     ui_system.input_reset();
                     ui_system.position(axiom::position_mode::TOP_LEFT);
-                    axiom::menu_widget::insert(w.position, 0.5f, axiom::color_red * 0.9f, 160, 20, 80, &node, {});
+                    axiom::menu_widget::insert(w.position, 0.5f, axiom::color_rose * 0.9f, 160, 20, 80, &node, {});
                 }
             }
         );
-        axiom::button_widget::insert(vec2(40, 16), axiom::color_red, "Edit");
-        axiom::button_widget::insert(vec2(50, 16), axiom::color_red, "Debug");
-        axiom::button_widget::insert(vec2(100, 16), axiom::color_red, "Super Secret");
+        axiom::button_widget::insert(vec2(40, 16), axiom::color_rose, "Edit");
+        axiom::button_widget::insert(vec2(50, 16), axiom::color_rose, "Debug");
+        axiom::button_widget::insert(vec2(100, 16), axiom::color_rose, "Super Secret");
         ui_system.position(axiom::position_mode::TOP_LEFT);
         ui_system.buffer(vec4(0.0f));
     }
@@ -1899,8 +2050,6 @@ int main(int argc, char **argv) {
         format,
         attachment, {}
     );
-
-    std::cout << "x";
 
     while (!ctx.should_close) {
         ctx.poll_events();
