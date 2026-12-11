@@ -7,6 +7,7 @@
 #include "physics-objects.hpp"
 #include "terraingen.hpp"
 #include "wrapper/opengl/wrapper.hpp"
+
 //#include "ui.cpp"
 
 bool debug_mode = false;
@@ -824,6 +825,10 @@ int main(int argc, char **argv) {
         vert = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid2d.vert");
         frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid2d.frag");
         rsys.shaders.emplace("grid2d", std::move(axiom::shader(vert, frag)));
+
+        vert = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid2d_visualizer.vert");
+        frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid2d_visualizer.frag");
+        rsys.shaders.emplace("grid2d_visualizer", std::move(axiom::shader(vert, frag)));
         
         vert = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid3d.vert");
         frag = axiom::text_asset::load(rsys.resource_root + "/shaders/opengl/grid3d.frag");
@@ -1070,6 +1075,69 @@ int main(int argc, char **argv) {
     uint camera_entity_vis = axiom::ecs.insert_entity();
     axiom::ecs.insert_component(camera_entity_vis, cam);
     axiom::ecs.insert_component(camera_entity_vis, transform);
+
+    static uint camera_entity_2d = axiom::ecs.insert_entity();
+    
+    axiom::transform2d camera_transform_2d = {vec2(0.0f), glm::identity<mat2>()};
+    axiom::camera2d camera_2d;
+    axiom::ecs.insert_component(camera_entity_2d, camera_transform_2d);
+    axiom::ecs.insert_component(camera_entity_2d, camera_2d);
+
+    static std::vector<float> tableau;
+    static std::vector<float> tableau2;
+    static uint num_equations = 0;
+    static uint num_variables = 0;
+    
+    auto target_callbackx = [](axiom::render_target& target) {
+        static axiom::vertices vertices = []() {
+            axiom::vertices vertices;
+            vertices.init();
+
+            std::vector<vec2> vs = {
+            vec2(-1.0f, -1.0f),
+            vec2(1.0f, -1.0f),
+            vec2(-1.0f, 1.0f),
+            vec2(1.0f, 1.0f)};
+
+            vs = {vs[0], vs[1], vs[3], vs[0], vs[3], vs[2]};
+
+            vertices.vertex_buffer_data(vs.data(), vs.size(), sizeof(vec2), axiom::usage_type::STATIC_DRAW);
+            vertices.add_vertex_attribute(0, 2, axiom::var_type::FLOAT, false, sizeof(vec2), 0);
+            
+            return std::move(vertices);
+        }();
+
+        axiom::transform2d& camera_transform = axiom::ecs.get_component<axiom::transform2d>(camera_entity_2d);
+        axiom::camera2d& camera = axiom::ecs.get_component<axiom::camera2d>(camera_entity_2d);
+
+        camera.aspect = vec2(target.size) / (float)glm::min(target.size.x, target.size.y);
+
+        mat4 view = axiom::get_view(camera, camera_transform);
+        mat4 proj = axiom::get_proj(camera);
+
+        axiom::get_shader("grid2d_visualizer").use();
+
+        vertices.bind();
+
+        axiom::push_uniform(0, &view);
+        axiom::push_uniform(1, &proj);
+        axiom::push_uniform(2, &target.size);
+        axiom::push_uniform(3, &num_equations);
+        axiom::push_uniform(4, &num_variables);
+        axiom::push_uniform(5, num_equations * num_variables, tableau.data());
+        axiom::push_uniform(75, num_equations * num_variables, tableau2.data());
+
+        vertices.draw_vertices_triangles();
+    };
+
+    auto formatx = {axiom::texture_format::RGBA8, axiom::texture_format::RGBA8, axiom::texture_format::RGBA8, axiom::texture_format::DEPTHF};
+    auto attachmentx = {axiom::texture_attachment::COLOR0, axiom::texture_attachment::COLOR1, axiom::texture_attachment::COLOR2, axiom::texture_attachment::DEPTH};
+    axiom::render_target* visualizer_target = axiom::render_target::create(
+        target_callbackx,
+        ivec2(512),
+        formatx,
+        attachmentx, {}
+    );
 
     // create objects
 
@@ -1609,7 +1677,23 @@ int main(int argc, char **argv) {
                     ui_system.position(axiom::position_mode::TOP_LEFT);
                     //
                     
-                    axiom::text_widget::insert("widget 0", axiom::text_alignment::LEFT, false);
+                    axiom::text_widget::insert("widget 0 min", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget0](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget0];
+                            
+                            if(self.pressed) {
+                                w->min_width = self.current_value;
+                            } else {
+                                self.current_value = w->min_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+                    axiom::text_widget::insert("widget 0 max", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
                     axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
                         [&widget0](axiom::slider_widget& self) {
@@ -1625,7 +1709,23 @@ int main(int argc, char **argv) {
                         }
                     );
                     
-                    axiom::text_widget::insert("widget 1", axiom::text_alignment::LEFT, false);
+                    axiom::text_widget::insert("widget 1 min", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget1](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget1];
+                            
+                            if(self.pressed) {
+                                w->min_width = self.current_value;
+                            } else {
+                                self.current_value = w->min_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+
+                    axiom::text_widget::insert("widget 1 max", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
                     axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
                         [&widget1](axiom::slider_widget& self) {
@@ -1640,8 +1740,26 @@ int main(int argc, char **argv) {
                             self.text.string = axiom::to_base(self.current_value, 10, 3);
                         }
                     );
+
+                    /*
                     
-                    axiom::text_widget::insert("widget 2", axiom::text_alignment::LEFT, false);
+                    axiom::text_widget::insert("widget 2 min", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget2](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget2];
+                            
+                            if(self.pressed) {
+                                w->min_width = self.current_value;
+                            } else {
+                                self.current_value = w->min_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+
+                    axiom::text_widget::insert("widget 2 max", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
                     axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
                         [&widget2](axiom::slider_widget& self) {
@@ -1657,7 +1775,23 @@ int main(int argc, char **argv) {
                         }
                     );
                     
-                    axiom::text_widget::insert("widget 3", axiom::text_alignment::LEFT, false);
+                    axiom::text_widget::insert("widget 3 min", axiom::text_alignment::LEFT, false);
+                    axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
+                    axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
+                        [&widget3](axiom::slider_widget& self) {
+                            auto& w = ui_system.widgets[widget3];
+                            
+                            if(self.pressed) {
+                                w->min_width = self.current_value;
+                            } else {
+                                self.current_value = w->min_width;
+                            }
+
+                            self.text.string = axiom::to_base(self.current_value, 10, 3);
+                        }
+                    );
+                    
+                    axiom::text_widget::insert("widget 3 max", axiom::text_alignment::LEFT, false);
                     axiom::spacer_widget::insert(vec2(0.0f), vec2(axiom::max_float));
                     axiom::slider_widget::insert(vec2(256.0f, 16.0f), 8.0f, axiom::color_rose, vec2(0.0f, 500.0f), 1.0f, 8.0f, "", 
                         [&widget3](axiom::slider_widget& self) {
@@ -1672,6 +1806,7 @@ int main(int argc, char **argv) {
                             self.text.string = axiom::to_base(self.current_value, 10, 3);
                         }
                     );
+                    */
                     
 
                     ui_system.input_step();
@@ -1679,23 +1814,25 @@ int main(int argc, char **argv) {
                     uint w = axiom::debug_grid_widget::insert(true);
 
                     axiom::debug_grid_widget& grid_widget = *reinterpret_cast<axiom::debug_grid_widget*>(ui_system.widgets[w].get());
-                    grid_widget.num_columns = 3;
+                    grid_widget.num_columns = 2;
 
-                    widget2 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_red);
-                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(1.0f));
+                    /*
+                    widget0 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_magenta);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(500.0f, -1), vec2(2.0f));
+                    grid_widget.set_location({0, 1}, {2, 1});
+                    
+                    widget1 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_orange);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(500.0f, -1), vec2(2.0f));
+                    grid_widget.set_location({2, 1}, {1, 1});
+                    */
+                    
+                    widget0 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_red);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(500.0f, -1), vec2(1.0f));
                     grid_widget.set_location({0, 0}, {1, 1});
                     
-                    widget3 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_blue);
-                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(3.0f));
-                    grid_widget.set_location({1, 0}, {2, 1});
-                    
-                    widget0 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_orange);
-                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(2.0f));
-                    grid_widget.set_location({2, 1}, {1, 1});
-
-                    widget1 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_magenta);
-                    ui_system.set_attrib(vec2(0.0f, -1), vec2(axiom::max_float, -1), vec2(2.0f));
-                    grid_widget.set_location({0, 1}, {2, 1});
+                    widget1 = axiom::debug_widget::insert(vec2(0, 0), axiom::max_float * 0.001, axiom::color_blue);
+                    ui_system.set_attrib(vec2(0.0f, -1), vec2(500.0f, -1), vec2(3.0f));
+                    grid_widget.set_location({1, 0}, {1, 1});
                 }
             },
             axiom::tab{
@@ -1941,13 +2078,110 @@ int main(int argc, char **argv) {
                             {
                                 "Visualizer", 
                                 {},
-                                [rtv, visualizer_callback, &render_system]() {
+                                [rtv, visualizer_callback, &render_system, &visualizer_target]() {
                                     ivec2 size = uvec2(500, 500);
                                     ivec2 pos = (render_system.ctx->size - size) / 2;
 
                                     ui_system.input_reset();
                                     ui_system.position(axiom::position_mode::TOP_LEFT);
                                     axiom::window_widget::insert("Visualizer", size, pos, axiom::color_rose);
+
+                                    //
+
+                                    auto widget_callback = [](axiom::render_widget *self) {
+                                        static vec2 cursor_pos = vec2(0.0f);
+                                        static bool capture = false;
+                                        static uint constraint = 0xFFFFFFFF;
+                                        
+                                        axiom::ui_system& ui_system = axiom::ecs.get_system<axiom::ui_system>();
+                                        axiom::render_system& render_system = axiom::ecs.get_system<axiom::render_system>();
+                                        
+                                        uint camera = camera_entity_2d;
+
+                                        axiom::transform2d& camera_transform = axiom::ecs.get_component<axiom::transform2d>(camera);
+                                        axiom::camera2d& camera_cam = axiom::ecs.get_component<axiom::camera2d>(camera);
+                                        
+                                        cursor_pos = render_system.ctx->cursor_pos;
+                                        cursor_pos = (cursor_pos - (vec2)self->position - (0.5f * (vec2)self->size)) / (0.5f * (vec2)self->size);
+                                        
+                                        mat4 view = axiom::get_view(camera_cam, camera_transform);
+                                        mat4 proj = axiom::get_proj(camera_cam);
+
+                                        mat4 inv_view = glm::inverse(view);
+                                        mat4 inv_proj = glm::inverse(proj);
+
+                                        cursor_pos = inv_view * inv_proj * vec4(cursor_pos, 0.0f, 1.0f);
+                                        
+                                        //std::cout << ui_system.text_cursor << "\n";
+                                        if(constraint != 0xFFFFFFFF || ui_system.text_cursor) capture = false;
+                                        if(ui_system.click_capture == self->self) {
+                                            if(render_system.ctx->pressed_buttons.contains(axiom::input_code::MOUSE_LEFT) && !ui_system.text_cursor) {
+                                                capture = true;
+                                            }
+
+                                            //
+
+                                            if(capture) {
+                                                vec2 delta = render_system.ctx->cursor_delta / (0.5f * (vec2)self->size);
+
+                                                vec2 world_delta = mat4(mat3(inv_view)) * inv_proj * vec4(delta, 0.0f, 1.0f);
+
+                                                camera_transform.position -= world_delta;
+                                            }
+                                        }
+
+                                        if(ui_system.hover_capture == self->self) {
+                                            float zoom_delta = glm::pow(1.25f, render_system.ctx->scroll_delta);
+                                            if(zoom_delta != 1.0f) {
+                                                vec2 offset = camera_transform.position - cursor_pos;
+                                                offset /= zoom_delta;
+
+                                                camera_transform.position = offset + cursor_pos;
+                                                
+                                                camera_cam.zoom *= zoom_delta;
+                                            }
+                                        }
+                                    };
+
+                                    axiom::render_widget::insert(visualizer_target, 0, widget_callback);
+                                        
+                                    axiom::column_widget::insert();
+                                    axiom::text_widget::insert("", axiom::text_alignment::LEFT, false, 
+                                        [](std::string current) -> std::string {
+                                            static auto& rsystem = axiom::ecs.get_system<axiom::render_system>();
+
+                                            static uint num_steps = 0;
+                                            if(rsystem.ctx->pressed_buttons.contains(axiom::input_code::KEY_O)) --num_steps;
+                                            if(rsystem.ctx->pressed_buttons.contains(axiom::input_code::KEY_P)) ++num_steps;
+
+                                            tableau = axiom::solve(num_steps, 800, vec2(-100, 500), vec2(-100, 500));
+                                            tableau2 = axiom::solve(0, 800, vec2(-100, 500), vec2(-100, 500));
+
+                                            std::string str;
+
+                                            if(tableau.size() == 70) {
+                                                for(uint i = 0; i < tableau.size(); ++i) {
+                                                    str += axiom::to_base(tableau[i], 10, 3);
+                                                    str += " ";
+                                                    if(i % 10 == 9) str += "\n";
+                                                    
+                                                    num_equations = 7;
+                                                    num_variables = 10;
+                                                }
+                                            } else if(tableau.size() == 48) {
+                                                for(uint i = 0; i < tableau.size(); ++i) {
+                                                    str += axiom::to_base(tableau[i], 10, 3);
+                                                    str += " ";
+                                                    if(i % 8 == 7) str += "\n";
+
+                                                    num_equations = 6;
+                                                    num_variables = 8;
+                                                }
+                                            }
+
+                                            return str;
+                                        }    
+                                    );
                                     
                                     //axiom::render_widget::insert(rtv, 0, visualizer_callback);
                                 }
